@@ -92,13 +92,15 @@ export function npxInstalled(name, cwd = process.cwd(), env = process.env) {
     prefixes.some(p => !name.includes('/') && fs.existsSync(path.join(p, 'bin', name)))
 }
 
+// Options before a subcommand, each with its value if it has one: ` --yes`, ` --filter web`, ` --package=PKG`.
+const BEFORE_SUB = String.raw`((?:\s+-\S+(?:\s+(?!-|(?:dlx|exec|x|create|init|innit)\s)[^\s;&|]+)?)*)`
 // The commands that fetch a package and run it at once. Group 1: the options before the subcommand. `fetches`: always
 // from the registry, never the copy in node_modules.
 const RUNNERS = [
   { label: 'npx', re: String.raw`npx()\s+`, npm: true },
-  { label: 'npm exec', re: String.raw`npm((?:\s+-\S+)*)\s+(?:exec|x)\s+`, npm: true },
+  { label: 'npm exec', re: String.raw`npm${BEFORE_SUB}\s+(?:exec|x)\s+`, npm: true },
   { label: 'bunx', re: String.raw`(?:bunx|bun\s+x)()\s+` },
-  { label: 'pnpm dlx', re: String.raw`(?:pnpx|pnpm((?:\s+-\S+)*)\s+dlx)\s+`, fetches: true },
+  { label: 'pnpm dlx', re: String.raw`(?:pnpx|pnpm${BEFORE_SUB}\s+dlx)\s+`, fetches: true },
   { label: 'yarn dlx', re: String.raw`yarn()\s+dlx\s+`, fetches: true },
 ]
 /** The package `npm create X` runs: vite → create-vite, @scope/app → @scope/create-app, @scope → @scope/create. */
@@ -147,11 +149,12 @@ export function check(call) {
   // PKG is already installed: without a terminal (an agent's Bash) npx assumes --yes and fetches the newest release.
   for (const { label, re, fetches, npm } of RUNNERS) {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
+      const words = argsAfter(cmd, m.index + m[0].length)
       // Options may stand before the subcommand too: `pnpm --package=PKG dlx cmd`, `npm --yes exec PKG`.
-      const words = [...(m[1] ?? '').split(/\s+/).filter(Boolean), ...argsAfter(cmd, m.index + m[0].length)]
-      const yes = words.some(w => w === '-y' || w === '--yes')
+      const all = [...(m[1] ?? '').split(/\s+/).filter(Boolean), ...words]
+      const yes = all.some(w => w === '-y' || w === '--yes')
       // -p/--package PKG: each named package is fetched; the first word after them is then the command, not a package.
-      const named = optionValues(words, ['-p', '--package'])
+      const named = optionValues(all, ['-p', '--package'])
       if (named.length) {
         for (const p of named) {
           if (local(p)) continue
@@ -171,14 +174,15 @@ export function check(call) {
     }
   }
   // npm create X (= npm init X) and pnpm/yarn/bun create X fetch and run the package create-X.
-  for (const m of cmd.matchAll(new RegExp(AT + String.raw`(npm\s+(?:create|init|innit)|(?:pnpm|yarn|bun)\s+create)\s+`, 'g'))) {
-    const first = packages(argsAfter(cmd, m.index + m[0].length), m[1].startsWith('npm'))[0]
+  for (const m of cmd.matchAll(new RegExp(AT + String.raw`(npm|pnpm|yarn|bun)${BEFORE_SUB}\s+(create|init|innit)\s+`, 'g'))) {
+    if (m[1] !== 'npm' && m[3] !== 'create') continue
+    const first = packages(argsAfter(cmd, m.index + m[0].length), m[1] === 'npm')[0]
     // owner/repo is a git repository, as for npm install.
     if (!first || local(first) || /^[^@/]+\//.test(first)) continue
     const v = npmVersion(first)
     const name = createName(v ? npmName(first) : first)
     if (exact(v)) pinned.push({ eco: 'npm', name, version: v })
-    else loose.push(`${m[1].replace(/\s+/g, ' ')} ${first} (runs ${name})`)
+    else loose.push(`${m[1]} ${m[3]} ${first} (runs ${name})`)
   }
   npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'] })
   npmLike('pnpm add -g', String.raw`pnpm\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
