@@ -32,6 +32,7 @@ import {
 } from "./BotFace.tsx";
 import { expression } from "./botface.ts";
 import { GoalDetailChart, GoalTile, isGoalTrackingActive, useChatGraph, type AskGoal } from "./BotGoal.tsx";
+import { readMoney } from "./aicost.ts";
 import { LEVEL_DESCRIPTIONS, LEVELS, money } from "./Bots.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -1167,7 +1168,7 @@ function AiLimitView({
   const paidUsd = stats?.aiPaid ?? 0;
 
   const parsedPct = Math.round(Number(pctVal));
-  const parsedUsd = Math.round(Number(usdVal) * 100) / 100;
+  const parsedUsd = Math.round(readMoney(usdVal) * 100) / 100;
   const validPct = Number.isFinite(parsedPct) && parsedPct >= 1 && parsedPct <= 100;
   const validUsd = Number.isFinite(parsedUsd) && parsedUsd > 0 && parsedUsd <= 100_000;
 
@@ -1333,7 +1334,7 @@ function AiLimitView({
                     value={usdVal}
                     onChange={(e) => {
                       setEnabled(true);
-                      setUsdVal(e.target.value.replace(/[^\d.]/g, "").slice(0, 8));
+                      setUsdVal(e.target.value.replace(/[^\d.,]/g, "").slice(0, 10));
                     }}
                     aria-label={tr("Actual monthly spend limit in dollars")}
                   />
